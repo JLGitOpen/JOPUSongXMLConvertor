@@ -141,6 +141,7 @@ class ChordModifier ( Enum ):
     #                         Display HTML                                         Alias regex strings
     #                         ---------------                                      -----------------------------
     Major                   = "",                                                  [ "",       "M",                  REGEX_MAJOR ]
+    Minor                   = "m",                                                 [ "m",      "-",                  REGEX_MINOR ]
     Augmented               = "+",                                                 [ "\+",                           REGEX_AUGMENTED ]
     Diminished              = f"<sup>{HTML_DIMINISHED_CIRCLE}</sup>",              [ "o",                            REGEX_DIMINISHED ]
 
