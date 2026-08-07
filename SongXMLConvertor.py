@@ -54,15 +54,15 @@ XML_ATTRIBUTE_TYPE_VALUE_VERSE5 = "verse5"
 XML_ATTRIBUTE_TYPE_VALUE_CHORUS = "chorus"
 
 XML_ATTRIBUTE_REPEAT_COUNT      = "repeatCount"
+XML_ATTRIBUTE_REPEAT_AND_FADE   = "repeatAndFade"
 
 XML_TAG_BAR                     = "bar"
 XML_TAG_MEASURE                 = "measure"
 
-XML_TAG_CHORD                   = "chord"
 XML_ATTRIBUTE_MAIN              = "main"
 XML_ATTRIBUTE_OVER              = "over"
 
-CHORD_REST                      = "X"
+HTML_REST                       = "X"
 
 HTML_MAJOR_TRIANGLE             = "&#9651;"
 HTML_DIMINISHED_CIRCLE          = "&#x00B0;"
@@ -89,6 +89,19 @@ REGEX_DOMINANT                  = "(?i:dom)(?i:inant)?"
 class XMLSectionLine ( Enum ):
     Chords = "chords"
     Lyrics = "lyrics"
+
+    def __init__( self, tag ):
+        self.tag = tag
+
+
+########################################
+#
+# XML Chord Line Item
+#
+########################################
+class XMLChordLineItem ( Enum ):
+    Chord = "chord"
+    Rest  = "rest"
 
     def __init__( self, tag ):
         self.tag = tag
@@ -150,6 +163,7 @@ class ChordModifier ( Enum ):
     Suspended2              = "<sup>sus2</sup>",                                   [                                 f"{REGEX_SUS}2" ]
     Suspended4              = "<sup>sus4</sup>",                                   [                                 f"{REGEX_SUS}4" ]
     Add9                    = "<sup>add9</sup>",                                   [                                 f"{REGEX_ADD}9" ]
+    MinorAdd9               = "m<sup>add9</sup>",                                  [                                 f"m{REGEX_ADD}9" ]
     Dominant7Sus4           = "<sup>7sus4</sup>",                                  [                                 f"7{REGEX_SUS}4" ]
     Dominant9Sus4           = "<sup>9sus4</sup>",                                  [                                 f"9{REGEX_SUS}4" ]
     Dominant13Sus4          = "<sup>13sus4</sup>",                                 [                                 f"13{REGEX_SUS}4" ]
@@ -258,7 +272,7 @@ def optionalAttribute( elementTree, attribute ):
     if ( attribute in elementTree.attrib ):
         return ( elementTree.attrib[ attribute ] )
 
-    return ( "" )
+    return ( None )
 
 
 ########################################
@@ -305,10 +319,10 @@ def displaySongHeader( songElementRoot ):
   </div>
 """ )
 
-    if ( originalArtist != "" ):
+    if originalArtist is not None and originalArtist != "":
         print ( f"  <div class=\"notes\">Original Artist : {originalArtist}</div>" )
 
-    if ( originalKey != "" ):
+    if originalKey is not None and originalKey != "":
         print ( f"  <div class=\"notes\">Original Key : {originalKey}</div>" )
 
     print ( "</div>\n\n" )
@@ -325,8 +339,8 @@ def displaySongHeader( songElementRoot ):
 def displayHTMLFromChordAlias( chordAlias ):
 
     # Check for a rest
-    if ( chordAlias.lower() == CHORD_REST.lower() ):
-        return ( CHORD_REST )
+    if ( chordAlias.lower() == HTML_REST.lower() ):
+        return ( HTML_REST )
 
 
     # Go through all the notes, and find the longest alias.
@@ -423,21 +437,36 @@ def displayBar( barElementTree ):
 
     for chordElementTree in barElementTree:
 
-        # Verify the tag
-        if ( chordElementTree.tag != XML_TAG_CHORD ):
-            raise ValueError( f"A {XML_TAG_BAR} or {XML_TAG_MEASURE} element can only contain {XML_TAG_CHORD} elements, not {chordElementTree.tag}" )
-
-        chordMain = requiredAttribute( chordElementTree, XML_ATTRIBUTE_MAIN )
-        chordOver = optionalAttribute( chordElementTree, XML_ATTRIBUTE_OVER )
-
-        if chordOver != "":
-            chordOverSuffix = f" / {chordOver}"
-        else:
-            chordOverSuffix = ""
+        tag = chordElementTree.tag
 
 
-        # Display the chord
-        print ( chordItemPrefix, displayHTMLFromChordAlias( chordMain ), chordOverSuffix, sep = "", end = "" )
+        # Match the tag
+
+        match tag:
+
+            case XMLChordLineItem.Chord.tag:
+
+              chord     = optionalAttribute( chordElementTree, XML_ATTRIBUTE_MAIN ) or chordElementTree.text
+              chordOver = optionalAttribute( chordElementTree, XML_ATTRIBUTE_OVER )
+
+              if chordOver is not None:
+                  chordOverSuffix = f"/{chordOver}"
+              else:
+                  chordOverSuffix = ""
+
+              displayHTML = chordItemPrefix + displayHTMLFromChordAlias( chord ) + chordOverSuffix
+
+            case XMLChordLineItem.Rest.tag:
+
+              displayHTML = HTML_REST
+
+            case _:
+
+                raise ValueError( f"A {XML_TAG_BAR} or {XML_TAG_MEASURE} element can only contain {XMLChordLineItem.Chord.tag} or {XMLChordLineItem.Rest.tag} elements, not {tag}" )
+
+
+        # Display the item (chord or rest)
+        print ( displayHTML, sep = "", end = "" )
 
 
         chordItemPrefix = "&emsp;"
@@ -461,7 +490,7 @@ def displaySection( sectionElementTree ):
     label = requiredAttribute( sectionElementTree, XML_ATTRIBUTE_LABEL )
     type  = optionalAttribute( sectionElementTree, XML_ATTRIBUTE_TYPE )
 
-    if ( type == "" ):
+    if ( type is None ):
 
       match ( label.lower() ):
 
@@ -484,6 +513,10 @@ def displaySection( sectionElementTree ):
         case "verse4" | "verse 4":
 
           type = XML_ATTRIBUTE_TYPE_VALUE_VERSE4
+
+        case _:
+
+          type = ""
 
 
     # Display the start of the section
@@ -518,14 +551,24 @@ def displaySection( sectionElementTree ):
                     print ( f"    <div class=\"section-label{labelSuffix}\">{label}</div>" )
 
 
-                # Check if we need to repeat the chords
+                # Check if we need to repeat the chords:
+                #   0   = repeat indefinitely (usually repeat and fade)
+                #   1   = play onece (i.e. not repeated)
+                #   > 1 = show repeat symbols
+
+                repeatCount = 1
 
                 if XML_ATTRIBUTE_REPEAT_COUNT in sectionLineElementTree.attrib and int( sectionLineElementTree.attrib[ XML_ATTRIBUTE_REPEAT_COUNT ] ) > 1:
-                    repeatCount = int( sectionLineElementTree.attrib[ XML_ATTRIBUTE_REPEAT_COUNT ] )
-                else:
-                    repeatCount = 1
 
-                if repeatCount > 1:
+                    repeatCount = int( sectionLineElementTree.attrib[ XML_ATTRIBUTE_REPEAT_COUNT ] )
+
+                else:
+
+                    if optionalAttribute( sectionLineElementTree, XML_ATTRIBUTE_REPEAT_AND_FADE ) is not None:
+                        repeatCount = 0
+
+
+                if repeatCount != 1:
                    print ( "    <div class=\"repeat-container-start repeat-start\"><div class=\"repeat-line repeat-thick\"></div><div class=\"repeat-line repeat-thin\"></div><div class=\"repeat-dots\"><div class=\"repeat-dot\"></div><div class=\"repeat-dot\"></div></div></div>" )
 
 
@@ -550,11 +593,16 @@ def displaySection( sectionElementTree ):
 
                 # Check if we need to end the repeat section
 
-                if repeatCount > 1:
+                if repeatCount != 1:
 
                     print ( "    <div class=\"repeat-container-end repeat-start\"><div class=\"repeat-dots\"><div class=\"repeat-dot\"></div><div class=\"repeat-dot\"></div></div><div class=\"repeat-line repeat-thin\"></div><div class=\"repeat-line repeat-thick\"></div></div>" )
 
-                    print ( f"    <div class=\"repeat-count\">x{repeatCount}</div>" )
+                    if repeatCount > 1:
+                        repeatHTML = f"x{repeatCount}"
+                    else:
+                        repeatHTML = "&#8230;"
+
+                    print ( f"    <div class=\"repeat-count\">{repeatHTML}</div>" )
 
 
                 # End the line
